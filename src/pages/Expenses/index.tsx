@@ -1,41 +1,59 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 
+import { useRef, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { Plus } from "lucide-react";
+import { Plus, ChevronDown } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
-export default function Expenses() {
+// Mock: categorias com cores (futuro: vir da configuração)
+const MOCK_CATEGORIES = [
+    { id: "alimentacao", name: "Alimentação", color: "#22c55e" },
+    { id: "transporte", name: "Transporte", color: "#3b82f6" },
+    { id: "saude", name: "Saúde", color: "#ef4444" },
+    { id: "educacao", name: "Educação", color: "#8b5cf6" },
+    { id: "lazer", name: "Lazer", color: "#f59e0b" },
+    { id: "moradia", name: "Moradia", color: "#06b6d4" },
+    { id: "outros", name: "Outros", color: "#64748b" },
+] as const;
+
+export default function Expenses({ handleRefresh }: { handleRefresh: () => void }) {
     const { user } = useAuth();
 
     const [title, setTitle] = useState("");
     const [amount, setAmount] = useState("");
     const [type, setType] = useState<"fixed" | "variable">("variable");
     const [category, setCategory] = useState("");
+    const [categoryOpen, setCategoryOpen] = useState(false);
+    const categoryRef = useRef<HTMLDivElement>(null);
     const [date, setDate] = useState("");
-
-    const [expenses, setExpenses] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
 
+    useEffect(() => {
+        function handleClickOutside(event: MouseEvent) {
+            if (categoryRef.current && !categoryRef.current.contains(event.target as Node)) {
+                setCategoryOpen(false);
+            }
+        }
+        if (categoryOpen) document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [categoryOpen]);
 
-    async function fetchExpenses() {
-        if (!user) return;
+    const selectedCategory = MOCK_CATEGORIES.find((c) => c.name === category);
 
-        const { data, error } = await supabase
-            .from("expenses")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("expense_date", { ascending: false });
-
-        if (error) console.log(error);
-
-        if (data) setExpenses(data);
+    function handleSucess() {
+        toast.success("Gasto adicionado com sucesso!");
+        setTitle("");
+        setAmount("");
+        setCategory("");
+        setDate("");
+        handleRefresh();
     }
-
     async function handleAddExpense(e: React.FormEvent) {
         e.preventDefault();
         if (!user) return;
@@ -46,7 +64,7 @@ export default function Expenses() {
             {
                 user_id: user.id,
                 title,
-                amount: Number(amount),
+                amount: amount === "" ? 0 : Number(amount) / 100,
                 type,
                 category,
                 expense_date: date,
@@ -55,24 +73,15 @@ export default function Expenses() {
 
         setLoading(false);
 
+
         if (error) {
             alert("Erro ao adicionar gasto: " + error.message);
             return;
         }
 
 
-        setTitle("");
-        setAmount("");
-        setCategory("");
-        setDate("");
-
-
-        fetchExpenses();
+        handleSucess()
     }
-
-    useEffect(() => {
-        fetchExpenses();
-    }, [user]);
 
     return (
         <Dialog>
@@ -105,19 +114,68 @@ export default function Expenses() {
                                     required
                                 />
 
-                                <Input
-                                    placeholder="Valor (ex: 250)"
-                                    type="number"
-                                    value={amount}
-                                    onChange={(e) => setAmount(e.target.value)}
-                                    required
-                                />
+                                <div className="flex h-9 w-full items-center rounded-md border border-input bg-transparent shadow-sm focus-within:ring-1 focus-within:ring-ring">
+                                    <span className="pl-3 text-sm text-muted-foreground">R$</span>
+                                    <Input
+                                        type="text"
 
-                                <Input
-                                    placeholder="Categoria (ex: Alimentação)"
-                                    value={category}
-                                    onChange={(e) => setCategory(e.target.value)}
-                                />
+                                        inputMode="decimal"
+                                        placeholder="Valor (ex: 250,00"
+                                        className="border-0 shadow-none focus-visible:ring-0 pl-2"
+                                        value={amount === "" ? "" : (Number(amount) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))}
+                                        required
+                                    />
+                                </div>
+
+                                <div ref={categoryRef} className="relative">
+                                    <label className="text-sm font-medium text-muted-foreground mb-1.5 block">
+                                        Categoria
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() => setCategoryOpen((o) => !o)}
+                                        className={cn(
+                                            "flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-left text-sm shadow-sm transition-colors hover:bg-accent/50",
+                                            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                        )}
+                                    >
+                                        {selectedCategory ? (
+                                            <span
+                                                className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium text-white"
+                                                style={{ backgroundColor: selectedCategory.color, borderColor: selectedCategory.color }}
+                                            >
+                                                {selectedCategory.name}
+                                            </span>
+                                        ) : (
+                                            <span className="text-muted-foreground">Selecione a categoria</span>
+                                        )}
+                                        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", categoryOpen && "rotate-180")} />
+                                    </button>
+                                    {categoryOpen && (
+                                        <div className="absolute z-50 mt-1 w-full rounded-md border border-input bg-popover p-1.5 shadow-md">
+                                            <div className="flex flex-wrap gap-2">
+                                                {MOCK_CATEGORIES.map((cat) => (
+                                                    <button
+                                                        key={cat.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setCategory(cat.name);
+                                                            setCategoryOpen(false);
+                                                        }}
+                                                        className={cn(
+                                                            "inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90",
+                                                            selectedCategory?.id === cat.id && "ring-2 ring-offset-2 ring-offset-background"
+                                                        )}
+                                                        style={{ backgroundColor: cat.color, borderColor: cat.color }}
+                                                    >
+                                                        {cat.name}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
 
                                 <Input
                                     type="date"
@@ -151,35 +209,7 @@ export default function Expenses() {
                         </CardContent>
                     </Card>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Seus gastos</CardTitle>
-                        </CardHeader>
 
-                        <CardContent className="space-y-3">
-                            {expenses.length === 0 && (
-                                <p className="text-slate-500 text-sm">
-                                    Nenhum gasto cadastrado ainda.
-                                </p>
-                            )}
-
-                            {expenses.map((exp) => (
-                                <div
-                                    key={exp.id}
-                                    className="flex items-center justify-between border-b pb-2 last:border-none"
-                                >
-                                    <div>
-                                        <p className="font-medium">{exp.title}</p>
-                                        <Badge variant="secondary">
-                                            {exp.type === "fixed" ? "Fixo" : "Variável"}
-                                        </Badge>
-                                    </div>
-
-                                    <p className="font-semibold">R$ {exp.amount}</p>
-                                </div>
-                            ))}
-                        </CardContent>
-                    </Card>
                 </div>
             </DialogContent>
         </Dialog>

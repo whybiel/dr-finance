@@ -1,3 +1,7 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/contexts/AuthContext";
+
 import {
     XAxis,
     Tooltip,
@@ -15,6 +19,7 @@ import {
     ArrowDownRight,
     PiggyBank,
     AlertTriangle,
+    Loader2,
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,58 +27,120 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-
+import Config from "../Config";
+import Expenses from "../Expenses";
 
 export default function Dashboard() {
+    const { user } = useAuth();
 
-    const summary = {
-        income: 5200,
-        expenses: 3450,
-        balance: 1750,
-        savedPercent: 33,
-    };
+    const [salary, setSalary] = useState(0);
+    const [goalTarget, setGoalTarget] = useState(0);
 
+    const [expenses, setExpenses] = useState<any[]>([]);
+    const [bills, setBills] = useState<any[]>([]);
 
-
-    const expensesCategories = [
-        { name: "Mercado", value: 28 },
-        { name: "Transporte", value: 15 },
-        { name: "Lazer", value: 17 },
-        { name: "Assinaturas", value: 10 },
-        { name: "Outros", value: 30 },
-    ];
-
-    const fixedVsVariable = [
-        { type: "Fixos", value: 2200 },
-        { type: "Variáveis", value: 1250 },
-    ];
-
-    const topExpenses = [
-        { title: "Aluguel", amount: 1200, type: "Fixo" },
-        { title: "Mercado", amount: 650, type: "Variável" },
-        { title: "Cartão", amount: 430, type: "Variável" },
-        { title: "Internet", amount: 120, type: "Fixo" },
-        { title: "Netflix", amount: 55, type: "Fixo" },
-    ];
-
-    const upcomingBills = [
-        { title: "Netflix", day: 10 },
-        { title: "Aluguel", day: 5 },
-        { title: "Cartão de Crédito", day: 15 },
-    ];
-
-    const goal = {
-        target: 1000,
-        current: 650,
-    };
-
-    const goalPercent = Math.round((goal.current / goal.target) * 100);
-
+    const [loading, setLoading] = useState(true);
 
     const pieColors = ["#38bdf8", "#0ea5e9", "#0284c7", "#0369a1", "#1e3a8a"];
 
+    async function fetchDashboard() {
+        if (!user) return;
+
+        setLoading(true);
+
+        const { data: configData } = await supabase
+            .from("user_config")
+            .select("*")
+            .eq("user_id", user.id)
+            .maybeSingle();
+
+        if (configData) {
+            setSalary(configData.salary ?? 0);
+            setGoalTarget(configData.savings_goal ?? 0);
+        }
+
+        const { data: expensesData } = await supabase
+            .from("expenses")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("expense_date", { ascending: false });
+
+        setExpenses(expensesData ?? []);
+
+        const { data: billsData } = await supabase
+            .from("upcoming_bills")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("day", { ascending: true });
+
+        setBills(billsData ?? []);
+
+        setLoading(false);
+    }
+
+    useEffect(() => {
+        fetchDashboard();
+    }, [user]);
+
+
+
+    const totalExpenses = expenses.reduce(
+        (sum, exp) => sum + Number(exp.amount),
+        0
+    );
+
+    const fixedExpenses = expenses
+        .filter((e) => e.type === "fixed")
+        .reduce((sum, e) => sum + Number(e.amount), 0);
+
+    const variableExpenses = expenses
+        .filter((e) => e.type === "variable")
+        .reduce((sum, e) => sum + Number(e.amount), 0);
+
+    const balance = salary - totalExpenses;
+
+    const savedPercent =
+        salary > 0 ? Math.round((balance / salary) * 100) : 0;
+
+    const topExpenses = expenses.slice(0, 5);
+
+    const upcomingBills = bills.slice(0, 5);
+
+    const goalCurrent = balance > 0 ? balance : 0;
+    const goalPercent =
+        goalTarget > 0 ? Math.round((goalCurrent / goalTarget) * 100) : 0;
+
+    const categoryMap: Record<string, number> = {};
+
+    expenses.forEach((exp) => {
+        const cat = exp.category || "Outros";
+        categoryMap[cat] = (categoryMap[cat] || 0) + Number(exp.amount);
+    });
+
+    const expensesCategories = Object.keys(categoryMap).map((cat) => ({
+        name: cat,
+        value: categoryMap[cat],
+    }));
+
+
+    const fixedVsVariable = [
+        { type: "Fixos", value: fixedExpenses },
+        { type: "Variáveis", value: variableExpenses },
+    ];
+
+
     return (
-        <div className="p-6 space-y-6">
+        <div className="relative p-6 space-y-6">
+            {loading && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="flex flex-col items-center gap-3 rounded-lg ">
+                        <Loader2 className="h-8 w-8 animate-spin text-white" />
+                        <p className="text-sm font-medium text-white">
+                            Carregando seu Dashboard...
+                        </p>
+                    </div>
+                </div>
+            )}
 
             <div>
                 <h1 className="text-3xl font-bold text-slate-900">Dashboard</h1>
@@ -81,10 +148,11 @@ export default function Dashboard() {
                     Visão geral das suas finanças neste mês.
                 </p>
             </div>
-            {/* <div className="flex items-center justify-end gap-2">
+
+            <div className="flex items-center justify-end flex-wrap gap-2">
                 <Config />
-                <Expenses />
-            </div> */}
+                <Expenses handleRefresh={fetchDashboard} />
+            </div>
 
             <div className="grid gap-4 md:grid-cols-4">
                 <Card>
@@ -95,7 +163,7 @@ export default function Dashboard() {
                         <Wallet className="h-5 w-5 text-cyan-500" />
                     </CardHeader>
                     <CardContent>
-                        <p className="text-2xl font-bold">R$ {summary.income}</p>
+                        <p className="text-2xl font-bold">R$ {salary.toFixed(2)}</p>
                     </CardContent>
                 </Card>
 
@@ -107,7 +175,7 @@ export default function Dashboard() {
                         <ArrowDownRight className="h-5 w-5 text-red-400" />
                     </CardHeader>
                     <CardContent>
-                        <p className="text-2xl font-bold">R$ {summary.expenses}</p>
+                        <p className="text-2xl font-bold">R$ {totalExpenses.toFixed(2)}</p>
                     </CardContent>
                 </Card>
 
@@ -119,7 +187,7 @@ export default function Dashboard() {
                         <TrendingUp className="h-5 w-5 text-green-500" />
                     </CardHeader>
                     <CardContent>
-                        <p className="text-2xl font-bold">R$ {summary.balance}</p>
+                        <p className="text-2xl font-bold">R$ {balance.toFixed(2)}</p>
                     </CardContent>
                 </Card>
 
@@ -131,7 +199,7 @@ export default function Dashboard() {
                         <PiggyBank className="h-5 w-5 text-blue-500" />
                     </CardHeader>
                     <CardContent>
-                        <p className="text-2xl font-bold">{summary.savedPercent}%</p>
+                        <p className="text-2xl font-bold">{savedPercent}%</p>
                     </CardContent>
                 </Card>
             </div>
@@ -142,14 +210,22 @@ export default function Dashboard() {
                         <CardTitle>Maiores gastos do mês</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
+                        {topExpenses.length === 0 && (
+                            <p className="text-sm text-slate-500">
+                                Nenhum gasto cadastrado ainda.
+                            </p>
+                        )}
+
                         {topExpenses.map((exp) => (
                             <div
-                                key={exp.title}
+                                key={exp.id}
                                 className="flex items-center justify-between border-b pb-2 last:border-none"
                             >
                                 <div>
                                     <p className="font-medium">{exp.title}</p>
-                                    <Badge variant="secondary">{exp.type}</Badge>
+                                    <Badge variant="secondary">
+                                        {exp.type === "fixed" ? "Fixo" : "Variável"}
+                                    </Badge>
                                 </div>
                                 <p className="font-semibold">R$ {exp.amount}</p>
                             </div>
@@ -162,9 +238,15 @@ export default function Dashboard() {
                         <CardTitle>Próximas contas a vencer</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
+                        {upcomingBills.length === 0 && (
+                            <p className="text-sm text-slate-500">
+                                Nenhuma conta cadastrada.
+                            </p>
+                        )}
+
                         {upcomingBills.map((bill) => (
                             <div
-                                key={bill.title}
+                                key={bill.id}
                                 className="flex items-center justify-between border-b pb-2 last:border-none"
                             >
                                 <p className="font-medium">{bill.title}</p>
@@ -182,9 +264,12 @@ export default function Dashboard() {
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <p className="text-sm text-slate-500">
-                            Meta: R$ {goal.target} — Atual: R$ {goal.current}
+                            Meta: R$ {goalTarget.toFixed(2)} — Atual: R${" "}
+                            {goalCurrent.toFixed(2)}
                         </p>
+
                         <Progress value={goalPercent} />
+
                         <p className="text-sm font-medium">{goalPercent}% concluído</p>
                     </CardContent>
                 </Card>
@@ -194,21 +279,25 @@ export default function Dashboard() {
                         <CardTitle>Alertas inteligentes</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
-                        <Alert>
-                            <AlertTriangle className="h-4 w-4" />
-                            <AlertTitle>Atenção</AlertTitle>
-                            <AlertDescription>
-                                Gastos variáveis aumentaram 20% este mês.
-                            </AlertDescription>
-                        </Alert>
+                        {variableExpenses > fixedExpenses && (
+                            <Alert>
+                                <AlertTriangle className="h-4 w-4" />
+                                <AlertTitle>Atenção</AlertTitle>
+                                <AlertDescription>
+                                    Seus gastos variáveis estão maiores que os fixos.
+                                </AlertDescription>
+                            </Alert>
+                        )}
 
-                        <Alert>
-                            <TrendingUp className="h-4 w-4" />
-                            <AlertTitle>Bom trabalho</AlertTitle>
-                            <AlertDescription>
-                                Você economizou mais que no mês passado 🎉
-                            </AlertDescription>
-                        </Alert>
+                        {balance > goalTarget && (
+                            <Alert>
+                                <TrendingUp className="h-4 w-4" />
+                                <AlertTitle>Bom trabalho</AlertTitle>
+                                <AlertDescription>
+                                    Você pode atingir sua meta este mês 🎉
+                                </AlertDescription>
+                            </Alert>
+                        )}
                     </CardContent>
                 </Card>
             </div>
@@ -249,7 +338,11 @@ export default function Dashboard() {
                             <BarChart data={fixedVsVariable}>
                                 <XAxis dataKey="type" />
                                 <Tooltip />
-                                <Bar dataKey="value" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                                <Bar
+                                    dataKey="value"
+                                    fill="#38bdf8"
+                                    radius={[8, 8, 0, 0]}
+                                />
                             </BarChart>
                         </ResponsiveContainer>
                     </CardContent>
