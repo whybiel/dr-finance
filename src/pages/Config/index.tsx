@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Settings, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 interface UpcomingBill {
     id?: string;
@@ -15,7 +16,7 @@ interface UpcomingBill {
     day: number;
 }
 
-export default function Config() {
+export default function Config({ handleRefresh }: { handleRefresh?: () => void }) {
     const { user } = useAuth();
 
     const [salary, setSalary] = useState("");
@@ -28,6 +29,7 @@ export default function Config() {
     const [bills, setBills] = useState<UpcomingBill[]>([]);
     const [loadingConfig, setLoadingConfig] = useState(false);
     const [loadingBill, setLoadingBill] = useState(false);
+    const [dialogOpen, setDialogOpen] = useState(false);
 
     async function fetchConfig() {
         if (!user) return;
@@ -44,9 +46,9 @@ export default function Config() {
         }
 
         if (data) {
-            setSalary(String(data.salary ?? ""));
-            setInvestedValue(String(data.invested_value ?? ""));
-            setSavingsGoal(String(data.savings_goal ?? ""));
+            setSalary(data.salary != null ? String(Math.round(Number(data.salary) * 100)) : "");
+            setInvestedValue(data.invested_value != null ? String(Math.round(Number(data.invested_value) * 100)) : "");
+            setSavingsGoal(data.savings_goal != null ? String(Math.round(Number(data.savings_goal) * 100)) : "");
         }
     }
 
@@ -76,9 +78,9 @@ export default function Config() {
         const { error } = await supabase.from("user_config").upsert(
             {
                 user_id: user.id,
-                salary: Number(salary) || 0,
-                invested_value: Number(investedValue) || 0,
-                savings_goal: Number(savingsGoal) || 0,
+                salary: salary === "" ? 0 : Number(salary) / 100,
+                invested_value: investedValue === "" ? 0 : Number(investedValue) / 100,
+                savings_goal: savingsGoal === "" ? 0 : Number(savingsGoal) / 100,
             },
             { onConflict: "user_id" }
         );
@@ -90,6 +92,7 @@ export default function Config() {
             return;
         }
 
+        toast.success("Configuração salva com sucesso!");
         fetchConfig();
     }
 
@@ -148,7 +151,7 @@ export default function Config() {
     }, [user]);
 
     return (
-        <Dialog>
+        <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) handleRefresh?.(); }}>
             <DialogTrigger asChild>
                 <Button variant="outline">
                     <Settings className="h-4 w-4" />
@@ -171,40 +174,50 @@ export default function Config() {
                         <CardContent>
                             <form onSubmit={handleSaveConfig} className="space-y-4">
                                 <div className="space-y-2">
-                                    <Label htmlFor="salary">Salário (R$)</Label>
-                                    <Input
-                                        id="salary"
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="Ex: 5200"
-                                        value={salary}
-                                        onChange={(e) => setSalary(e.target.value)}
-                                    />
+                                    <Label htmlFor="salary">Salário Líquido (R$)</Label>
+                                    <div className="flex h-9 w-full items-center rounded-md border border-input bg-transparent shadow-sm focus-within:ring-1 focus-within:ring-ring">
+                                        <span className="pl-3 text-sm text-muted-foreground">R$</span>
+                                        <Input
+                                            id="salary"
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Ex: 5.200,00"
+                                            className="border-0 shadow-none focus-visible:ring-0 pl-2"
+                                            value={salary === "" ? "" : (Number(salary) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            onChange={(e) => setSalary(e.target.value.replace(/\D/g, ""))}
+                                        />
+                                    </div>
                                 </div>
+
                                 <div className="space-y-2">
                                     <Label htmlFor="invested">Valor investido (R$)</Label>
-                                    <Input
-                                        id="invested"
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="Ex: 500"
-                                        value={investedValue}
-                                        onChange={(e) => setInvestedValue(e.target.value)}
-                                    />
+                                    <div className="flex h-9 w-full items-center rounded-md border border-input bg-transparent shadow-sm focus-within:ring-1 focus-within:ring-ring">
+                                        <span className="pl-3 text-sm text-muted-foreground">R$</span>
+                                        <Input
+                                            id="invested"
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Ex: 500,00"
+                                            className="border-0 shadow-none focus-visible:ring-0 pl-2"
+                                            value={investedValue === "" ? "" : (Number(investedValue) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            onChange={(e) => setInvestedValue(e.target.value.replace(/\D/g, ""))}
+                                        />
+                                    </div>
                                 </div>
                                 <div className="space-y-2">
                                     <Label htmlFor="savings">Meta mensal de economia (R$)</Label>
-                                    <Input
-                                        id="savings"
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="Ex: 1000"
-                                        value={savingsGoal}
-                                        onChange={(e) => setSavingsGoal(e.target.value)}
-                                    />
+                                    <div className="flex h-9 w-full items-center rounded-md border border-input bg-transparent shadow-sm focus-within:ring-1 focus-within:ring-ring">
+                                        <span className="pl-3 text-sm text-muted-foreground">R$</span>
+                                        <Input
+                                            id="savings"
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="Ex: 1.000,00"
+                                            className="border-0 shadow-none focus-visible:ring-0 pl-2"
+                                            value={savingsGoal === "" ? "" : (Number(savingsGoal) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            onChange={(e) => setSavingsGoal(e.target.value.replace(/\D/g, ""))}
+                                        />
+                                    </div>
                                 </div>
                                 <Button type="submit" disabled={loadingConfig}>
                                     {loadingConfig ? "Salvando..." : "Salvar configuração"}

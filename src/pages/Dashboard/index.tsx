@@ -2,46 +2,34 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 
-import {
-    XAxis,
-    Tooltip,
-    ResponsiveContainer,
-    PieChart,
-    Pie,
-    Cell,
-    BarChart,
-    Bar,
-} from "recharts";
-
-import {
-    TrendingUp,
-    Wallet,
-    ArrowDownRight,
-    PiggyBank,
-    AlertTriangle,
-    Loader2,
-} from "lucide-react";
-
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Loader2 } from "lucide-react";
 
 import Config from "../Config";
 import Expenses from "../Expenses";
+import {
+    SummaryCards,
+    TopExpensesCard,
+    UpcomingBillsCard,
+    SavingsGoalCard,
+    SmartAlertsCard,
+    ExpensesByCategoryCard,
+    FixedVsVariableCard,
+} from "./components";
 
 export default function Dashboard() {
     const { user } = useAuth();
 
     const [salary, setSalary] = useState(0);
     const [goalTarget, setGoalTarget] = useState(0);
+    const [investedValue, setInvestedValue] = useState(0);
 
     const [expenses, setExpenses] = useState<any[]>([]);
     const [bills, setBills] = useState<any[]>([]);
 
     const [loading, setLoading] = useState(true);
-
-    const pieColors = ["#38bdf8", "#0ea5e9", "#0284c7", "#0369a1", "#1e3a8a"];
+    const [showSavedInput, setShowSavedInput] = useState(false);
+    const [savedInputValue, setSavedInputValue] = useState("");
+    const [loadingSaved, setLoadingSaved] = useState(false);
 
     async function fetchDashboard() {
         if (!user) return;
@@ -57,6 +45,7 @@ export default function Dashboard() {
         if (configData) {
             setSalary(configData.salary ?? 0);
             setGoalTarget(configData.savings_goal ?? 0);
+            setInvestedValue(configData.invested_value ?? 0);
         }
 
         const { data: expensesData } = await supabase
@@ -78,6 +67,29 @@ export default function Dashboard() {
         setLoading(false);
     }
 
+    function openSavedInput() {
+        setSavedInputValue(investedValue > 0 ? String(Math.round(investedValue * 100)) : "");
+        setShowSavedInput(true);
+    }
+
+    async function handleSaveValorJuntado() {
+        if (!user) return;
+        const valueReais = savedInputValue === "" ? 0 : Number(savedInputValue) / 100;
+        setLoadingSaved(true);
+        const { error } = await supabase
+            .from("user_config")
+            .update({ invested_value: valueReais })
+            .eq("user_id", user.id);
+        setLoadingSaved(false);
+        if (error) {
+            alert("Erro ao salvar: " + error.message);
+            return;
+        }
+        setInvestedValue(valueReais);
+        setShowSavedInput(false);
+        setSavedInputValue("");
+    }
+
     useEffect(() => {
         fetchDashboard();
     }, [user]);
@@ -97,7 +109,7 @@ export default function Dashboard() {
         .filter((e) => e.type === "variable")
         .reduce((sum, e) => sum + Number(e.amount), 0);
 
-    const balance = salary - totalExpenses;
+    const balance = salary - totalExpenses - goalTarget;
 
     const savedPercent =
         salary > 0 ? Math.round((balance / salary) * 100) : 0;
@@ -106,7 +118,7 @@ export default function Dashboard() {
 
     const upcomingBills = bills.slice(0, 5);
 
-    const goalCurrent = balance > 0 ? balance : 0;
+    const goalCurrent = investedValue;
     const goalPercent =
         goalTarget > 0 ? Math.round((goalCurrent / goalTarget) * 100) : 0;
 
@@ -150,203 +162,49 @@ export default function Dashboard() {
             </div>
 
             <div className="flex items-center justify-end flex-wrap gap-2">
-                <Config />
+                <Config handleRefresh={fetchDashboard} />
                 <Expenses handleRefresh={fetchDashboard} />
             </div>
 
-            <div className="grid gap-4 md:grid-cols-4">
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle className="text-sm text-slate-500">
-                            Receita do mês
-                        </CardTitle>
-                        <Wallet className="h-5 w-5 text-cyan-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <p className="text-2xl font-bold">R$ {salary.toFixed(2)}</p>
-                    </CardContent>
-                </Card>
+            <SummaryCards
+                salary={salary}
+                totalExpenses={totalExpenses}
+                balance={balance}
+                savedPercent={savedPercent}
+            />
 
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle className="text-sm text-slate-500">
-                            Total de gastos
-                        </CardTitle>
-                        <ArrowDownRight className="h-5 w-5 text-red-400" />
-                    </CardHeader>
-                    <CardContent>
-                        <p className="text-2xl font-bold">R$ {totalExpenses.toFixed(2)}</p>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle className="text-sm text-slate-500">
-                            Saldo restante
-                        </CardTitle>
-                        <TrendingUp className="h-5 w-5 text-green-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <p className="text-2xl font-bold">R$ {balance.toFixed(2)}</p>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <CardTitle className="text-sm text-slate-500">
-                            % Economizado
-                        </CardTitle>
-                        <PiggyBank className="h-5 w-5 text-blue-500" />
-                    </CardHeader>
-                    <CardContent>
-                        <p className="text-2xl font-bold">{savedPercent}%</p>
-                    </CardContent>
-                </Card>
+            <div className="grid gap-4 md:grid-cols-2">
+                <TopExpensesCard expenses={topExpenses} />
+                <UpcomingBillsCard bills={upcomingBills} />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Maiores gastos do mês</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {topExpenses.length === 0 && (
-                            <p className="text-sm text-slate-500">
-                                Nenhum gasto cadastrado ainda.
-                            </p>
-                        )}
-
-                        {topExpenses.map((exp) => (
-                            <div
-                                key={exp.id}
-                                className="flex items-center justify-between border-b pb-2 last:border-none"
-                            >
-                                <div>
-                                    <p className="font-medium">{exp.title}</p>
-                                    <Badge variant="secondary">
-                                        {exp.type === "fixed" ? "Fixo" : "Variável"}
-                                    </Badge>
-                                </div>
-                                <p className="font-semibold">R$ {exp.amount}</p>
-                            </div>
-                        ))}
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Próximas contas a vencer</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {upcomingBills.length === 0 && (
-                            <p className="text-sm text-slate-500">
-                                Nenhuma conta cadastrada.
-                            </p>
-                        )}
-
-                        {upcomingBills.map((bill) => (
-                            <div
-                                key={bill.id}
-                                className="flex items-center justify-between border-b pb-2 last:border-none"
-                            >
-                                <p className="font-medium">{bill.title}</p>
-                                <p className="text-slate-500">Dia {bill.day}</p>
-                            </div>
-                        ))}
-                    </CardContent>
-                </Card>
+                <SavingsGoalCard
+                    goalTarget={goalTarget}
+                    goalCurrent={goalCurrent}
+                    goalPercent={goalPercent}
+                    showSavedInput={showSavedInput}
+                    savedInputValue={savedInputValue}
+                    loadingSaved={loadingSaved}
+                    onOpenSavedInput={openSavedInput}
+                    onSaveValorJuntado={handleSaveValorJuntado}
+                    onCancelSavedInput={() => {
+                        setShowSavedInput(false);
+                        setSavedInputValue("");
+                    }}
+                    onSavedInputChange={setSavedInputValue}
+                />
+                <SmartAlertsCard
+                    variableExpenses={variableExpenses}
+                    fixedExpenses={fixedExpenses}
+                    balance={balance}
+                    goalTarget={goalTarget}
+                />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Meta mensal de economia</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        <p className="text-sm text-slate-500">
-                            Meta: R$ {goalTarget.toFixed(2)} — Atual: R${" "}
-                            {goalCurrent.toFixed(2)}
-                        </p>
-
-                        <Progress value={goalPercent} />
-
-                        <p className="text-sm font-medium">{goalPercent}% concluído</p>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Alertas inteligentes</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        {variableExpenses > fixedExpenses && (
-                            <Alert>
-                                <AlertTriangle className="h-4 w-4" />
-                                <AlertTitle>Atenção</AlertTitle>
-                                <AlertDescription>
-                                    Seus gastos variáveis estão maiores que os fixos.
-                                </AlertDescription>
-                            </Alert>
-                        )}
-
-                        {balance > goalTarget && (
-                            <Alert>
-                                <TrendingUp className="h-4 w-4" />
-                                <AlertTitle>Bom trabalho</AlertTitle>
-                                <AlertDescription>
-                                    Você pode atingir sua meta este mês 🎉
-                                </AlertDescription>
-                            </Alert>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Gastos por categoria</CardTitle>
-                    </CardHeader>
-                    <CardContent className="h-72 flex items-center justify-center">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                                <Pie
-                                    data={expensesCategories}
-                                    dataKey="value"
-                                    nameKey="name"
-                                    outerRadius={90}
-                                >
-                                    {expensesCategories.map((_, index) => (
-                                        <Cell
-                                            key={index}
-                                            fill={pieColors[index % pieColors.length]}
-                                        />
-                                    ))}
-                                </Pie>
-                                <Tooltip />
-                            </PieChart>
-                        </ResponsiveContainer>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Fixos vs Variáveis</CardTitle>
-                    </CardHeader>
-                    <CardContent className="h-72">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={fixedVsVariable}>
-                                <XAxis dataKey="type" />
-                                <Tooltip />
-                                <Bar
-                                    dataKey="value"
-                                    fill="#38bdf8"
-                                    radius={[8, 8, 0, 0]}
-                                />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </CardContent>
-                </Card>
+                <ExpensesByCategoryCard data={expensesCategories} />
+                <FixedVsVariableCard data={fixedVsVariable} />
             </div>
         </div>
     );
