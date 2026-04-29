@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
-
-import { useRef, useEffect } from "react";
+import { getOrCreateMonthlySummary } from "@/lib/monthlySummary";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import { Plus, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-// Mock: categorias com cores (futuro: vir da configuração)
+ 
 const MOCK_CATEGORIES = [
     { id: "alimentacao", name: "Alimentação", color: "#22c55e" },
     { id: "transporte", name: "Transporte", color: "#3b82f6" },
@@ -22,7 +21,23 @@ const MOCK_CATEGORIES = [
     { id: "outros", name: "Outros", color: "#64748b" },
 ] as const;
 
-export default function Expenses({ handleRefresh }: { handleRefresh: () => void }) {
+interface ExpensesProps {
+    handleRefresh: () => void;
+    selectedMonth?: Date;
+    monthlySummaryId?: string | null;
+}
+
+function getDateInputValue(targetMonth?: Date) {
+    const sourceDate = targetMonth ?? new Date();
+    const date = new Date(sourceDate.getFullYear(), sourceDate.getMonth(), 1);
+    return date.toISOString().split("T")[0];
+}
+
+export default function Expenses({
+    handleRefresh,
+    selectedMonth,
+    monthlySummaryId,
+}: ExpensesProps) {
     const { user } = useAuth();
 
     const [title, setTitle] = useState("");
@@ -31,7 +46,7 @@ export default function Expenses({ handleRefresh }: { handleRefresh: () => void 
     const [category, setCategory] = useState("");
     const [categoryOpen, setCategoryOpen] = useState(false);
     const categoryRef = useRef<HTMLDivElement>(null);
-    const [date, setDate] = useState("");
+    const [date, setDate] = useState(getDateInputValue(selectedMonth));
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
@@ -51,36 +66,53 @@ export default function Expenses({ handleRefresh }: { handleRefresh: () => void 
         setTitle("");
         setAmount("");
         setCategory("");
-        setDate("");
+        setDate(getDateInputValue(selectedMonth));
         handleRefresh();
     }
+
+    useEffect(() => {
+        setDate(getDateInputValue(selectedMonth));
+    }, [selectedMonth]);
+
     async function handleAddExpense(e: React.FormEvent) {
         e.preventDefault();
         if (!user) return;
 
         setLoading(true);
+        try {
+            let resolvedMonthlySummaryId = monthlySummaryId;
+            if (!resolvedMonthlySummaryId) {
+                const monthData = await getOrCreateMonthlySummary(
+                    user.id,
+                    selectedMonth ?? new Date(date)
+                );
+                resolvedMonthlySummaryId = monthData.id;
+            }
 
-        const { error } = await supabase.from("expenses").insert([
-            {
-                user_id: user.id,
-                title,
-                amount: amount === "" ? 0 : Number(amount) / 100,
-                type,
-                category,
-                expense_date: date,
-            },
-        ]);
+            const { error } = await supabase.from("expenses").insert([
+                {
+                    user_id: user.id,
+                    monthly_summary_id: resolvedMonthlySummaryId,
+                    title,
+                    amount: amount === "" ? 0 : Number(amount) / 100,
+                    type,
+                    category,
+                    expense_date: date,
+                },
+            ]);
 
-        setLoading(false);
+            if (error) {
+                alert("Erro ao adicionar gasto: " + error.message);
+                return;
+            }
 
-
-        if (error) {
-            alert("Erro ao adicionar gasto: " + error.message);
-            return;
+            handleSucess();
+        } catch (error) {
+            console.error("Erro ao salvar gasto mensal:", error);
+            alert("Erro ao adicionar gasto neste mês.");
+        } finally {
+            setLoading(false);
         }
-
-
-        handleSucess()
     }
 
     return (

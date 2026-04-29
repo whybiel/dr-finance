@@ -31,7 +31,7 @@ export function SmartAlertsCard({
                     </Alert>
                 )}
 
-                {balance >= 0 && goalTarget > 0 && (
+                {goalTarget > 0 && balance >= goalTarget && (
                     <Alert>
                         <TrendingUp className="h-4 w-4" />
                         <AlertTitle>Bom trabalho</AlertTitle>

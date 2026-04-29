@@ -35,7 +35,7 @@ export function SavingsGoalCard({
             </CardHeader>
             <CardContent className="space-y-3">
                 <p className="text-sm text-slate-500">
-                    Meta: R$ {goalTarget.toFixed(2).replace(".", ",")} — Valor juntado este mês: R${" "}
+                    Meta do mês: R$ {goalTarget.toFixed(2).replace(".", ",")} — Valor investido acumulado: R${" "}
                     {goalCurrent.toFixed(2).replace(".", ",")}
                 </p>
 
@@ -68,7 +68,7 @@ export function SavingsGoalCard({
                     </div>
                 ) : (
                     <Button type="button" variant="outline" size="sm" onClick={onOpenSavedInput}>
-                        Registrar valor juntado este mês
+                        Atualizar valor investido acumulado
                     </Button>
                 )}
             </CardContent>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
+import { getOrCreateMonthlySummary } from "@/lib/monthlySummary";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,12 @@ interface UpcomingBill {
     day: number;
 }
 
-export default function Config({ handleRefresh }: { handleRefresh?: () => void }) {
+interface ConfigProps {
+    handleRefresh?: () => void;
+    selectedMonth?: Date;
+}
+
+export default function Config({ handleRefresh, selectedMonth }: ConfigProps) {
     const { user } = useAuth();
 
     const [salary, setSalary] = useState("");
@@ -31,24 +37,28 @@ export default function Config({ handleRefresh }: { handleRefresh?: () => void }
     const [loadingBill, setLoadingBill] = useState(false);
     const [dialogOpen, setDialogOpen] = useState(false);
 
+    const targetMonth = selectedMonth ?? new Date();
+
     async function fetchConfig() {
         if (!user) return;
+        try {
+            const monthData = await getOrCreateMonthlySummary(user.id, targetMonth);
+            const {
+                salary: monthSalary,
+                invested_value: monthInvested,
+                savings_goal: monthSavingsGoal,
+            } = monthData;
 
-        const { data, error } = await supabase
-            .from("user_config")
-            .select("salary, invested_value, savings_goal")
-            .eq("user_id", user.id)
-            .maybeSingle();
-
-        if (error) {
-            console.error("Erro ao buscar configuração:", error);
-            return;
-        }
-
-        if (data) {
-            setSalary(data.salary != null ? String(Math.round(Number(data.salary) * 100)) : "");
-            setInvestedValue(data.invested_value != null ? String(Math.round(Number(data.invested_value) * 100)) : "");
-            setSavingsGoal(data.savings_goal != null ? String(Math.round(Number(data.savings_goal) * 100)) : "");
+            setSalary(monthSalary != null ? String(Math.round(Number(monthSalary) * 100)) : "");
+            setInvestedValue(
+                monthInvested != null ? String(Math.round(Number(monthInvested) * 100)) : ""
+            );
+            setSavingsGoal(
+                monthSavingsGoal != null ? String(Math.round(Number(monthSavingsGoal) * 100)) : ""
+            );
+        } catch (error) {
+            console.error("Erro ao buscar configuração mensal:", error);
+            toast.error("Não foi possível carregar a configuração do mês.");
         }
     }
 
@@ -74,16 +84,24 @@ export default function Config({ handleRefresh }: { handleRefresh?: () => void }
         if (!user) return;
 
         setLoadingConfig(true);
+        let error: { message: string } | null = null;
+        try {
+            const monthData = await getOrCreateMonthlySummary(user.id, targetMonth);
 
-        const { error } = await supabase.from("user_config").upsert(
-            {
-                user_id: user.id,
-                salary: salary === "" ? 0 : Number(salary) / 100,
-                invested_value: investedValue === "" ? 0 : Number(investedValue) / 100,
-                savings_goal: savingsGoal === "" ? 0 : Number(savingsGoal) / 100,
-            },
-            { onConflict: "user_id" }
-        );
+            const { error: updateError } = await supabase.from("monthly_summary").update(
+                {
+                    salary: salary === "" ? 0 : Number(salary) / 100,
+                    invested_value: investedValue === "" ? 0 : Number(investedValue) / 100,
+                    savings_goal: savingsGoal === "" ? 0 : Number(savingsGoal) / 100,
+                }
+            )
+                .eq("id", monthData.id)
+                .eq("user_id", user.id);
+            error = updateError;
+        } catch (exception) {
+            error = { message: "Falha ao criar/buscar o mês selecionado." };
+            console.error(exception);
+        }
 
         setLoadingConfig(false);
 
@@ -148,7 +166,7 @@ export default function Config({ handleRefresh }: { handleRefresh?: () => void }
     useEffect(() => {
         fetchConfig();
         fetchBills();
-    }, [user]);
+    }, [user, selectedMonth]);
 
     return (
         <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) handleRefresh?.(); }}>
